@@ -1,0 +1,75 @@
+name: C++ only
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            target: x64
+            qt_version: "6.12.1_legacy"
+            suffix: windows-amd64
+            exe: Throne.exe
+          - platform: ubuntu-24.04
+            target: x86_64
+            qt_version: "6.12.1"
+            suffix: linux-amd64
+            exe: Throne
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checking out sources
+        uses: actions/checkout@v7.0.1
+      - name: Install MSVC compiler
+        if: contains(matrix.platform, 'windows')
+        shell: pwsh
+        env:
+          MSVC_ARCH: ${{ matrix.target }}
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -prerelease -property installationPath
+          if (-not $vs) { throw 'Visual Studio not found' }
+          $bat = Join-Path $env:RUNNER_TEMP 'vcvars.cmd'
+          Set-Content -LiteralPath $bat -Encoding ascii -Value "@call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" $env:MSVC_ARCH >nul && set"
+          $vars = & $bat
+          if (-not ($vars -ceq "VSCMD_ARG_TGT_ARCH=$env:MSVC_ARCH")) { throw "vcvarsall.bat $env:MSVC_ARCH did not set up the $env:MSVC_ARCH tools" }
+          $changed = foreach ($line in $vars) {
+            $name, $value = $line -split '=', 2
+            if ($null -ne $value -and $value -cne [Environment]::GetEnvironmentVariable($name)) { "$name=$value" }
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value $changed
+      - name: Installing the Linux build dependencies
+        if: contains(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxcb1-dev libwayland-dev mesa-common-dev libgl1-mesa-dev libxkbcommon-dev
+      - name: Windows - Download Qt
+        if: contains(matrix.platform, 'windows')
+        shell: bash
+        run: |
+          curl -fL -o qt.7z "https://github.com/throneproj/buildqt/releases/download/Qt_${{ matrix.qt_version }}/Qt_${{ matrix.qt_version }}_${{ matrix.target }}.7z"
+          7z x qt.7z
+      - name: Linux - Download Qt
+        if: contains(matrix.platform, 'ubuntu')
+        run: |
+          curl -fL -o qt.tar.xz "https://github.com/throneproj/buildqt/releases/download/Qt_${{ matrix.qt_version }}/Qt_${{ matrix.qt_version }}_linux_${{ matrix.target }}.tar.xz"
+          tar xJf qt.tar.xz
+      - name: Generate MakeFile and Build
+        shell: bash
+        run: |
+          export CMAKE_PREFIX_PATH=$PWD/Qt/lib/cmake
+          mkdir build
+          cd build
+          curl -fLso srslist.h "https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h"
+          cmake -GNinja -DCMAKE_BUILD_TYPE=Release ..
+          ninja
+      - name: Uploading Throne
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Throne-${{ matrix.suffix }}
+          path: build/${{ matrix.exe }}
+          if-no-files-found: error
