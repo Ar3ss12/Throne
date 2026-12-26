@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ci/cpp-only]
-  workflow_dispatch:
 
 jobs:
   build:
