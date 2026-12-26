@@ -49,12 +49,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libxcb1-dev libwayland-dev mesa-common-dev libgl1-mesa-dev libxkbcommon-dev
-      - name: Windows - Download Qt
+      # Qt's OpenSSL sockets need these libraries at link time, so the build needs the matching root.
+      - name: Windows - Download Qt and OpenSSL
         if: contains(matrix.platform, 'windows')
         shell: bash
         run: |
           curl -fL -o qt.7z "https://github.com/throneproj/buildqt/releases/download/Qt_${{ matrix.qt_version }}/Qt_${{ matrix.qt_version }}_${{ matrix.target }}.7z"
+          curl -fL -o openssl.7z "https://github.com/throneproj/env_windows_legacy/releases/download/latest/openssl_${{ matrix.target }}.7z"
           7z x qt.7z
+          7z x openssl.7z
+          echo "OPENSSL_ROOT_DIR=$PWD/openssl" >> "$GITHUB_ENV"
       - name: Linux - Download Qt
         if: contains(matrix.platform, 'ubuntu')
         run: |
